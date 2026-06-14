@@ -1275,10 +1275,18 @@ function playMidiArrangement(song,volume=.48,delayMs=0){
   });
 }
 function initMidiSongs(){
-  midiSongs=dedupeMidiSongsList(midiSongs);
-  localStorage.setItem("realMelodyMidiSongs",JSON.stringify(midiSongs));
-  for(const s of midiSongs){
-    if(!songs.find(x=>x.id===s.id || (x.midi&&midiSongKey(x)===midiSongKey(s)))) songs.push(s);
+  midiSongs = dedupeMidiSongsList(midiSongs);
+  localStorage.setItem("realMelodyMidiSongs", JSON.stringify(midiSongs));
+
+  for (const song of midiSongs) {
+    const exists = songs.some(existing =>
+      existing.id === song.id ||
+      (existing.midi && midiSongKey(existing) === midiSongKey(song))
+    );
+
+    if (!exists) {
+      songs.push(song);
+    }
   }
 }
 function loadMidiSong(song){
@@ -1297,7 +1305,7 @@ function loadMidiSong(song){
   }
 
   localStorage.setItem("realMelodyMidiSongs",JSON.stringify(midiSongs));
-  if(!songs.find(x=>x.id===song.id || (x.midi&&midiSongKey(x)===midiSongKey(song)))) songs.push(song);
+  initMidiSongs();
   songs.splice(0,songs.length,...songs.filter((s,i,arr)=>!s.midi || arr.findIndex(x=>x.midi&&midiSongKey(x)===midiSongKey(s))===i));
   populateSongs();
   $("songSelect").value=song.id;
@@ -2736,7 +2744,7 @@ function importMidiLibraryFile(file){
 
         if (!exists) {
           midiSongs.push(song);
-          if (!songs.some(s => s.id === song.id)) songs.push(song);
+          initMidiSongs();
           added++;
         }
       }
