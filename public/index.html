@@ -44,6 +44,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .card{width:min(390px,100%);max-height:92dvh;overflow:auto;border-radius:34px;padding:21px;background:rgba(255,255,255,.78);border:1px solid rgba(255,255,255,.9);box-shadow:0 30px 90px rgba(37,56,116,.25),inset 0 1px 0 rgba(255,255,255,1);position:relative}
 .logo{margin:0;font-size:48px;line-height:.88;letter-spacing:-3px;font-weight:1000;color:#0f172a}.logo span{color:transparent;background:linear-gradient(90deg,#0f172a,var(--blue),var(--violet),var(--pink));-webkit-background-clip:text;background-clip:text}
 .sub{margin:12px 0 16px;color:#475569;font-size:13px;line-height:1.45}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.modeGrid{grid-template-columns:repeat(3,1fr)}
 button,select{border:0;border-radius:18px;padding:13px 14px;color:#0f172a;background:#fff;font-size:15px;font-weight:1000;box-shadow:0 13px 28px rgba(15,23,42,.11),inset 0 0 0 1px rgba(148,163,184,.16)}
 button:active{transform:scale(.97)}button.selected{color:white;background:linear-gradient(135deg,var(--blue),var(--violet));box-shadow:0 16px 34px rgba(52,200,255,.25)}
 button.primary{margin-top:12px;width:100%;padding:18px;color:white;font-size:19px;background:linear-gradient(135deg,#111827,var(--violet),var(--pink));box-shadow:0 20px 45px rgba(112,92,255,.27)}
@@ -560,12 +561,13 @@ select{width:100%;margin-top:9px;text-align:center}.tip{color:#64748b;font-size:
 <div id="menu" class="overlay"><div class="card">
 <h1 class="logo"><span>Piano</span><br>Real</h1>
 <p class="sub">Classic Piano Tiles mode: clean black tiles, sharp hit line, full MIDI background, and a simpler arcade-like visual style.</p>
-<div class="grid"><button id="songMode" class="selected">Real Songs</button><button id="endlessMode">Endless</button></div>
+<div class="grid modeGrid"><button id="songMode" class="selected">Real Songs</button><button id="endlessMode">Endless</button><button id="toddlerModeBtn">Toddler Zen</button></div>
 <div id="startPanel" class="startPanel">
 <select id="difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option><option value="master">Master</option></select>
 <button id="startBtn" class="primary">Start Game</button>
 <button id="autoPlayBtn" class="primary" style="background:linear-gradient(135deg,#42f5b3,#34c8ff,#fff);color:#0f172a">Auto Player Demo</button>
 <p class="tip">Choose difficulty and start first; the song library is below.</p>
+<p class="tip">New: <a href="/simple-rhythm.html" style="color:var(--violet);font-weight:900">Try Beat Tap</a> — a simpler, faster mobile rhythm game.</p>
 </div>
 <select id="songSelect" class="songSelectHidden"></select>
 <div id="midiPanel" class="midiPanel">
@@ -654,6 +656,7 @@ let tiles=[],particles=[],rings=[],notesFx=[],keys=[];
 let score=0,combo=0,maxCombo=0,lives=3,hits=0,misses=0,total=0,elapsed=0,duration=85,last=0,lastSpawn=0,speed=390,gap=630,targetSpeed=390,targetGap=630,startGrace=0,fever=0;
 let beat=0,audioCtx=null,masterGain=null,accompGain=null,reverbGain=null,delayNode=null,feedbackGain=null,previewTimers=[],musicTimers=[],coachTimer=null,coinsEarned=0;
 let nextSpawnDelay=630;
+let currentDifficulty="normal",missStreak=0,adaptiveSlow=false,hitStreakSinceSlowdown=0,baseTargetSpeed=340;
 let gameMusicIndex=0, gameChordIndex=0;
 let coins=Number(localStorage.getItem("realMelodyCoins")||0),best=Number(localStorage.getItem("realMelodyBest")||0);
 let songProgress=JSON.parse(localStorage.getItem("realMelodySongProgress")||"{}");
@@ -1612,7 +1615,7 @@ function upgradeMidiSongWithRuntimeHoldTiles(song){
   return song;
 }
 
-function configure(){const d=$("difficulty").value;currentSong=songs.find(s=>s.id===$("songSelect").value)||songs[0];
+function configure(){const d=$("difficulty").value;currentDifficulty=mode==="toddler"?"toddler":d;currentSong=songs.find(s=>s.id===$("songSelect").value)||songs[0];
 currentSong=upgradeMidiSongWithRuntimeHoldTiles(currentSong);
 const midiLast=currentSong.midi?Math.max(0,...(currentSong.midiEvents||currentSong.melody).map(x=>x.time??x.exactTime??0)):0;
 duration=mode==="endless"?99999:(currentSong.midi?Math.max(20,midiLast+2):Math.max(90,currentSong.melody.reduce((a,b)=>a+(b.dur||1),0)*(60000/currentSong.bpm)/1000*2.5));
@@ -1626,9 +1629,10 @@ const cfg={
   easy:{speed:300,gap:760,lives:6},
   normal:{speed:340,gap:690,lives:4},
   hard:{speed:390,gap:620,lives:3},
-  master:{speed:445,gap:560,lives:2}
-}[d];
-const roundCurve=1+(roundNumber-1)*0.10;
+  master:{speed:445,gap:560,lives:2},
+  toddler:{speed:190,gap:950,lives:99}
+}[currentDifficulty];
+const roundCurve=mode==="toddler"?1:1+(roundNumber-1)*0.10;
 const modeCurve=mode==="endless"?1.05:1;
 targetSpeed=Math.round(cfg.speed*roundCurve*modeCurve);
 targetGap=Math.round(cfg.gap/roundCurve);
@@ -1658,9 +1662,11 @@ if(currentSong&&currentSong.midi){
   // This gives a classic queue of upcoming tiles without flooding the screen.
   midiLookAheadMs=Math.max(midiSpawnLeadMs+780, Math.min(3900, midiSpawnLeadMs+1700));
 }
+baseTargetSpeed=targetSpeed;
+adaptiveSlow=false;missStreak=0;hitStreakSinceSlowdown=0;
 }
 function hud(){$("score").textContent=score;$("combo").textContent=combo;$("coins").textContent=coins;$("hearts").textContent=roundNumber+"/"+totalRounds;$("progress").style.width=mode==="endless"?Math.min(100,fever)+"%":Math.min(100,elapsed/duration*100)+"%"}
-function geom(){const top=110,bottom=H-92,left=18,right=W-18,laneW=(right-left)/4,hitY=H-185;return{top,bottom,left,right,laneW,hitY}}
+function geom(){const top=110,bottom=H-92,left=18,right=W-18,lanes=mode==="toddler"?3:4,laneW=(right-left)/lanes,hitY=H-185;return{top,bottom,left,right,laneW,hitY,lanes}}
 function tileRect(t){const g=geom();return{x:g.left+t.lane*g.laneW+5,y:t.y,w:g.laneW-10,h:t.h}}
 function laneForNote(note,index=beat,item=null){
   if(item && Number.isFinite(item.laneHint)) return Math.max(0,Math.min(3,item.laneHint));
@@ -1686,7 +1692,7 @@ function spawn(){
   const item=currentSong.melody[beat%currentSong.melody.length];
   beat++;
   const dur=item.dur||1;
-  const lane=laneForNote(item.note,beat,item),gold=Math.random()<.08,long=!gold&&((!currentSong.midi&&dur>1.25)||(currentSong.midi&&item.longTile));
+  const lane=Math.min(geom().lanes-1,laneForNote(item.note,beat,item)),gold=Math.random()<.08,long=!gold&&((!currentSong.midi&&dur>1.25)||(currentSong.midi&&item.longTile));
   const gNow=geom();
   const holdSec=currentSong.midi&&item.longTile?Math.max(.55,Math.min(2.1,item.holdSec||1)):0;
   const h=long?(currentSong.midi?Math.max(260,Math.min(560,150+holdSec*targetSpeed*.95)):230):112;
@@ -1744,6 +1750,14 @@ if(kind==="release"){label="HOLD";color="#705cff";base+=3}
 if(fever>=100){base*=2;color="#ff4bc8"}
 if(!t.hit){
   hits++;combo++;maxCombo=Math.max(maxCombo,combo);showComboMilestone(combo);
+  missStreak=0;
+  if(adaptiveSlow){
+    hitStreakSinceSlowdown++;
+    if(hitStreakSinceSlowdown>=3){
+      adaptiveSlow=false;targetSpeed=baseTargetSpeed;
+      coach("Great recovery — back to full speed 🚀","good");
+    }
+  }
   if(combo>=50) unlockAchievement("combo_50");
   if(combo>=100) unlockAchievement("combo_100");
   updateFeverMode();
@@ -1784,11 +1798,18 @@ if(!t.soundPlayed){
     pianoTone(n(t.note),t.long?1.15:.42,velocity);
   }
 }
-notesFx.push({x,y,text:"+"+base,color,a:1,vy:-45});hud()}
+const toddlerEmojis=["🐘","🎵","🦋"];
+notesFx.push({x,y,text: mode==="toddler" ? toddlerEmojis[t.lane%3] : "+"+base,color,a:1,vy:-45});hud()}
 function miss(x=null,y=null,reason="Missed note — keep going."){
   misses++;
   combo=0;updateFeverMode();
   fever=Math.max(0,fever-18);
+  missStreak++;
+  if(!adaptiveSlow&&missStreak>=5&&mode!=="toddler"){
+    adaptiveSlow=true;hitStreakSinceSlowdown=0;
+    targetSpeed=Math.round(baseTargetSpeed*0.7);
+    coach("Slowing things down to help you catch the beat 🐢","gold");
+  }
   judge("MISS","#ff3f64");
   classicFlash("miss");
   // Soft feedback only. No penalty, no lives, no game over.
@@ -1891,8 +1912,8 @@ function drawKeyboard(){
   ctx.fill();
   ctx.restore();
 
-  const labels=["D / 1","F / 2","J / 3","K / 4"];
-  for(let i=0;i<4;i++){
+  const labels=g.lanes===3?["🐘 Smash","🎵 Smash","🦋 Smash"]:["D / 1","F / 2","J / 3","K / 4"];
+  for(let i=0;i<g.lanes;i++){
     const x=g.left+i*g.laneW,active=keys.find(k=>k.lane===i);
     ctx.fillStyle=active?"rgba(17,24,39,.12)":"#f8fafc";
     ctx.fillRect(x,y,g.laneW,h);
@@ -2052,7 +2073,32 @@ if(startGrace>0)startGrace-=dt;if(fever>=100)fever-=dt*8;else fever=Math.max(0,f
   }
 }hud()}draw(dt);requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
-function tap(x,y){if(!running||paused||counting)return;const g=geom();for(let i=tiles.length-1;i>=0;i--){const t=tiles[i],r=tileRect(t);const inRect=x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;const holdLaneHit=t.long&&x>=r.x&&x<=r.x+r.w&&g.hitY>=r.y-16&&g.hitY<=r.y+r.h+24;if(!t.complete&&(inRect||holdLaneHit)){hitTile(t,x,y);return}}miss(x,y,"Tap black tiles only — not the background.")}
+function tap(x,y){if(!running||paused||counting)return;const g=geom();for(let i=tiles.length-1;i>=0;i--){const t=tiles[i],r=tileRect(t);const inRect=x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;const holdLaneHit=t.long&&x>=r.x&&x<=r.x+r.w&&g.hitY>=r.y-16&&g.hitY<=r.y+r.h+24;if(!t.complete&&(inRect||holdLaneHit)){hitTile(t,x,y);return}}
+
+  // Toddler Zen: no misses. Any tap anywhere counts, preferring a tile under
+  // the tapped zone and falling back to the closest live tile on screen so a
+  // toddler smashing the keyboard always hears music, never a miss.
+  if(mode==="toddler"){
+    const zoneLane=Math.max(0,Math.min(g.lanes-1,Math.floor((x-g.left)/g.laneW)));
+    const live=tiles.filter(t=>!t.complete);
+    if(live.length){
+      const inZone=live.filter(t=>t.lane===zoneLane);
+      const pick=(inZone.length?inZone:live).sort((a,b)=>Math.abs((a.y+a.h)-g.hitY)-Math.abs((b.y+b.h)-g.hitY))[0];
+      hitTile(pick,x,y);
+    }
+    return;
+  }
+
+  // Easy mode pitch forgiveness: a tap timed right but landing on the key
+  // right next to the target still counts, so a slipped finger never breaks
+  // the song (Hard/Master stay precise).
+  if(currentDifficulty==="easy"){
+    const intendedLane=Math.max(0,Math.min(g.lanes-1,Math.floor((x-g.left)/g.laneW)));
+    const nearby=tiles.filter(t=>!t.complete&&Math.abs(t.lane-intendedLane)<=1).sort((a,b)=>Math.abs((a.y+a.h)-g.hitY)-Math.abs((b.y+b.h)-g.hitY))[0];
+    if(nearby&&Math.abs((nearby.y+nearby.h)-g.hitY)<70){hitTile(nearby,x,y);return}
+  }
+
+  miss(x,y,"Tap black tiles only — not the background.")}
 function releaseHold(){
   for(const t of tiles){
     if(t.long&&t.held&&!t.complete){
@@ -2092,7 +2138,7 @@ function startRound(isAuto=false){
   $("over").classList.add("hidden");
   hud();
   audio();
-  coach(autoPlayer ? "Auto Player is on: perfect performance demo." : "Round "+roundNumber+" of "+totalRounds+": each round is faster and more challenging.","good");
+  coach(autoPlayer ? "Auto Player is on: perfect performance demo." : mode==="toddler" ? "Just tap anywhere — every tap makes music! 🎉" : "Round "+roundNumber+" of "+totalRounds+": each round is faster and more challenging.","good");
   let n3=3;
   $("countdown").classList.remove("hidden");
   $("countNum").textContent=n3;
@@ -2113,7 +2159,7 @@ function startRound(isAuto=false){
       setTimeout(()=>{
         $("countdown").classList.add("hidden");
         canvas.focus();
-        coach(autoPlayer ? "Auto Player is performing round "+roundNumber+" 🎹" : "Round "+roundNumber+": use D F J K, 1–4, or tap 🎹","good");
+        coach(autoPlayer ? "Auto Player is performing round "+roundNumber+" 🎹" : mode==="toddler" ? "Smash the keyboard with your whole hand — you can't miss! ✋" : "Round "+roundNumber+": use D F J K, 1–4, or tap 🎹","good");
         counting=false;
         if(currentSong.midi){
           // Hybrid timing: full MIDI starts in the background, while the first
@@ -2779,8 +2825,9 @@ if ($("importLibraryBtn") && $("importLibraryInput")) {
   };
 }
 $("startBtn").onclick=()=>startGame(false);$("autoPlayBtn").onclick=()=>startGame(true);$("againBtn").onclick=()=>startGame(autoPlayer);$("restartBtn").onclick=()=>startGame(autoPlayer);$("pauseBtn").onclick=togglePause;$("resumeBtn").onclick=togglePause;$("menuBtn").onclick=backMenu;$("homeBtn").onclick=backMenu;
-$("songMode").onclick=()=>{mode="song";$("songMode").classList.add("selected");$("endlessMode").classList.remove("selected");coach("Real Songs mode selected.","gold")};
-$("endlessMode").onclick=()=>{mode="endless";$("endlessMode").classList.add("selected");$("songMode").classList.remove("selected");coach("Endless mode selected.","gold")};
+$("songMode").onclick=()=>{mode="song";$("songMode").classList.add("selected");$("endlessMode").classList.remove("selected");$("toddlerModeBtn").classList.remove("selected");$("difficulty").classList.remove("hidden");coach("Real Songs mode selected.","gold")};
+$("endlessMode").onclick=()=>{mode="endless";$("endlessMode").classList.add("selected");$("songMode").classList.remove("selected");$("toddlerModeBtn").classList.remove("selected");$("difficulty").classList.remove("hidden");coach("Endless mode selected.","gold")};
+$("toddlerModeBtn").onclick=()=>{mode="toddler";$("toddlerModeBtn").classList.add("selected");$("songMode").classList.remove("selected");$("endlessMode").classList.remove("selected");$("difficulty").classList.add("hidden");coach("Toddler Zen: tap anywhere, every tap makes magic! 🎉","gold")};
 
 
 
@@ -2807,11 +2854,16 @@ function pressLaneFromKeyboard(lane){
   if(!running || paused || counting) return;
 
   const g=geom();
+  lane=Math.min(g.lanes-1,lane);
   const x=g.left+lane*g.laneW+g.laneW/2;
   const y=g.hitY;
 
   // Visual feedback on the piano key even before hit/miss judgment.
   pressKey(lane,"#34c8ff");
+
+  // Toddler Zen / Easy forgiveness live in tap(); route keyboard presses
+  // through the same zone/lane tap so they get identical no-miss behavior.
+  if(mode==="toddler"||currentDifficulty==="easy"){tap(x,y);return}
 
   const candidate=tiles
     .filter(t=>!t.complete && t.lane===lane)

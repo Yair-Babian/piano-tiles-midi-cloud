@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#0f1330" />
+<title>Beat Tap — Simple Rhythm Game</title>
+<style>
+  :root{ --lane1:#34c8ff; --lane2:#ff4bc8; --lane3:#42f5b3; --miss:#ff3f64; }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0e24;font-family:-apple-system,"Segoe UI",Arial,sans-serif;touch-action:none;overscroll-behavior:none}
+  #app{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+
+  #hud{position:relative;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:14px 18px 0;color:#fff;pointer-events:none}
+  #hud .stat{text-align:center}
+  #hud .stat b{display:block;font-size:24px;font-weight:900;line-height:1}
+  #hud .stat small{display:block;font-size:10px;opacity:.6;letter-spacing:.5px;margin-top:2px}
+  #comboFlash{position:absolute;top:70px;left:0;right:0;text-align:center;z-index:6;color:#fff;font-weight:900;font-size:26px;opacity:0;pointer-events:none;text-shadow:0 4px 18px rgba(0,0,0,.5)}
+  #comboFlash.show{animation:flashPop .5s ease-out forwards}
+  @keyframes flashPop{0%{opacity:0;transform:translateY(10px) scale(.8)}25%{opacity:1;transform:translateY(0) scale(1.08)}100%{opacity:0;transform:translateY(-16px) scale(1)}}
+
+  #pads{position:relative;z-index:5;display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:0 14px calc(18px + env(safe-area-inset-bottom));margin-top:auto}
+  .pad{height:96px;border-radius:22px;border:0;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:900;color:#fff;opacity:.9;box-shadow:inset 0 0 0 2px rgba(255,255,255,.18),0 10px 26px rgba(0,0,0,.35);transition:transform .06s ease-out}
+  .pad:active,.pad.pressed{transform:scale(.93)}
+  .pad1{background:linear-gradient(160deg,#1c4a63,var(--lane1))}
+  .pad2{background:linear-gradient(160deg,#5a1c50,var(--lane2))}
+  .pad3{background:linear-gradient(160deg,#134a3a,var(--lane3))}
+
+  .overlay{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:26px;text-align:center;background:radial-gradient(circle at 50% 20%,rgba(52,200,255,.18),transparent 45%),rgba(11,14,36,.92);backdrop-filter:blur(10px)}
+  .hidden{display:none!important}
+  .card{width:min(360px,100%);border-radius:28px;padding:26px 22px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);box-shadow:0 30px 70px rgba(0,0,0,.5)}
+  .logo{margin:0 0 6px;font-size:34px;font-weight:900;color:#fff;letter-spacing:-1px}
+  .logo span{background:linear-gradient(90deg,var(--lane1),var(--lane2),var(--lane3));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:rgba(255,255,255,.65);font-size:13px;line-height:1.5;margin:0 0 20px}
+  .previewPads{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:20px}
+  .previewPads div{height:44px;border-radius:12px;opacity:.85}
+  button.primary{width:100%;border:0;border-radius:18px;padding:16px;font-size:17px;font-weight:900;color:#0b0e24;background:linear-gradient(120deg,var(--lane1),var(--lane3));box-shadow:0 16px 34px rgba(52,200,255,.28)}
+  button.primary:active{transform:scale(.97)}
+  .resultStars{font-size:40px;margin:6px 0 4px;letter-spacing:6px}
+  .resultRow{display:flex;justify-content:space-between;color:rgba(255,255,255,.85);font-size:14px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+  .resultRow b{color:#fff}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="stat"><b id="scoreVal">0</b><small>SCORE</small></div>
+    <div class="stat"><b id="comboVal">0</b><small>COMBO</small></div>
+    <div class="stat"><b id="accVal">100%</b><small>ACCURACY</small></div>
+  </div>
+  <div id="comboFlash"></div>
+
+  <div id="pads">
+    <button class="pad pad1" data-lane="0">TAP</button>
+    <button class="pad pad2" data-lane="1">TAP</button>
+    <button class="pad pad3" data-lane="2">TAP</button>
+  </div>
+
+  <div id="startScreen" class="overlay">
+    <div class="card">
+      <h1 class="logo">Beat<span>Tap</span></h1>
+      <p class="sub">A simple mobile rhythm game. Watch the bars fall, then tap the matching pad the instant one reaches the line. No song file needed — everything is generated and synthesized live.</p>
+      <div class="previewPads"><div style="background:var(--lane1)"></div><div style="background:var(--lane2)"></div><div style="background:var(--lane3)"></div></div>
+      <button id="startBtn" class="primary">Start</button>
+    </div>
+  </div>
+
+  <div id="resultScreen" class="overlay hidden">
+    <div class="card">
+      <div class="resultStars" id="resultStars">⭐⭐⭐</div>
+      <h1 class="logo" style="font-size:26px">Nice <span>Run!</span></h1>
+      <div class="resultRow"><span>Score</span><b id="resScore">0</b></div>
+      <div class="resultRow"><span>Best Combo</span><b id="resCombo">0</b></div>
+      <div class="resultRow"><span>Accuracy</span><b id="resAcc">0%</b></div>
+      <button id="againBtn" class="primary" style="margin-top:18px">Play Again</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+const canvas=document.getElementById("game"),ctx=canvas.getContext("2d");
+const $=id=>document.getElementById(id);
+let W=0,H=0,DPR=1;
+function resize(){
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  W=window.innerWidth;H=window.innerHeight;
+  canvas.width=Math.round(W*DPR);canvas.height=Math.round(H*DPR);
+  canvas.style.width=W+"px";canvas.style.height=H+"px";
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener("resize",resize);
+resize();
+
+const LANES=3;
+const LANE_COLORS=["#34c8ff","#ff4bc8","#42f5b3"];
+const LANE_FREQS=[261.63,329.63,392.00]; // C4 E4 G4 - a pleasant triad
+const HIT_Y_RATIO=0.78; // hit line as a fraction of playfield height
+const TOTAL_NOTES=40;
+
+// ---- Audio (created lazily on first user gesture, required on mobile) ----
+let actx=null;
+function ensureAudio(){
+  if(!actx){ actx=new (window.AudioContext||window.webkitAudioContext)(); }
+  if(actx.state==="suspended") actx.resume();
+}
+function playTone(freq,vel=0.6,dur=0.22){
+  if(!actx) return;
+  const t=actx.currentTime;
+  const osc=actx.createOscillator(), gain=actx.createGain();
+  osc.type="triangle";
+  osc.frequency.value=freq;
+  gain.gain.setValueAtTime(0.0001,t);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.001,vel),t+0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  osc.connect(gain).connect(actx.destination);
+  osc.start(t);osc.stop(t+dur+0.02);
+}
+function playMiss(){
+  if(!actx) return;
+  const t=actx.currentTime;
+  const osc=actx.createOscillator(), gain=actx.createGain();
+  osc.type="sine";osc.frequency.value=140;
+  gain.gain.setValueAtTime(0.0001,t);
+  gain.gain.exponentialRampToValueAtTime(0.18,t+0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001,t+0.16);
+  osc.connect(gain).connect(actx.destination);
+  osc.start(t);osc.stop(t+0.18);
+}
+function vibrate(ms){ if(navigator.vibrate) navigator.vibrate(ms); }
+
+// ---- Song generation: a simple procedurally generated beat pattern ----
+// Notes speed up gradually so the game stays "simple" to learn but ramps
+// difficulty, matching a classic mobile rhythm-game feel.
+function buildSong(){
+  const notes=[];
+  let t=1200; // ms, lead-in before first note
+  let lastLane=-1;
+  let interval=620;
+  for(let i=0;i<TOTAL_NOTES;i++){
+    let lane;
+    do{ lane=Math.floor(Math.random()*LANES); }while(lane===lastLane && Math.random()<0.7);
+    lastLane=lane;
+    notes.push({time:t,lane});
+    t+=interval;
+    if(i>0 && i%6===0) interval=Math.max(360,interval-30);
+  }
+  return notes;
+}
+
+// ---- Game state ----
+let song=[],spawned=0,live=[],startTime=0,running=false;
+let score=0,combo=0,maxCombo=0,hits=0,judged=0;
+
+function playfield(){
+  const padsH=Math.min(150,H*0.17);
+  const top=90,bottom=H-padsH-16;
+  return {top,bottom,hitY:top+(bottom-top)*HIT_Y_RATIO,laneW:W/LANES};
+}
+
+function resetState(){
+  song=buildSong();spawned=0;live=[];
+  score=0;combo=0;maxCombo=0;hits=0;judged=0;
+  updateHud();
+}
+
+function startGame(){
+  ensureAudio();
+  resetState();
+  running=true;
+  startTime=performance.now();
+  $("startScreen").classList.add("hidden");
+  $("resultScreen").classList.add("hidden");
+  requestAnimationFrame(loop);
+}
+
+function updateHud(){
+  $("scoreVal").textContent=score;
+  $("comboVal").textContent=combo;
+  const acc=judged? Math.round((hits/judged)*100) : 100;
+  $("accVal").textContent=acc+"%";
+}
+
+function comboFlash(text,cls){
+  const el=$("comboFlash");
+  el.textContent=text;
+  el.style.color=cls;
+  el.classList.remove("show");void el.offsetWidth;el.classList.add("show");
+}
+
+function judgeHit(lane){
+  const g=playfield();
+  const now=performance.now()-startTime;
+  // find the closest not-yet-judged live note in this lane
+  let best=null,bestDist=Infinity;
+  for(const n of live){
+    if(n.lane!==lane||n.judged) continue;
+    const d=Math.abs(now-n.time);
+    if(d<bestDist){bestDist=d;best=n;}
+  }
+  const pad=document.querySelector('.pad[data-lane="'+lane+'"]');
+  pad.classList.add("pressed");setTimeout(()=>pad.classList.remove("pressed"),90);
+
+  if(best && bestDist<260){
+    best.judged=true;judged++;
+    let label,color,base;
+    if(bestDist<70){label="PERFECT";color="#ffd66b";base=100;}
+    else if(bestDist<150){label="GREAT";color="#42f5b3";base=60;}
+    else{label="GOOD";color="#34c8ff";base=30;}
+    hits++;combo++;maxCombo=Math.max(maxCombo,combo);
+    score+=base+Math.floor(combo/5)*5;
+    playTone(LANE_FREQS[lane],0.55,0.24);
+    vibrate(12);
+    comboFlash(combo>1? label+" ×"+combo : label,color);
+  }else{
+    judged++;combo=0;
+    playMiss();vibrate([10,30,10]);
+    comboFlash("MISS","#ff3f64");
+  }
+  updateHud();
+}
+
+document.querySelectorAll(".pad").forEach(pad=>{
+  const lane=Number(pad.dataset.lane);
+  const onPress=e=>{ e.preventDefault(); if(running) judgeHit(lane); };
+  pad.addEventListener("touchstart",onPress,{passive:false});
+  pad.addEventListener("mousedown",onPress);
+});
+
+function drawBg(){
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,"#0b0e24");g.addColorStop(1,"#161c44");
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+}
+
+function loop(ts){
+  if(!running){return;}
+  const now=ts-startTime;
+  const g=playfield();
+  const leadMs=1450; // time a tile is visible before it should be hit
+  const travel=g.hitY-g.top;
+  const pxPerMs=travel/leadMs;
+
+  // spawn upcoming notes
+  while(spawned<song.length && song[spawned].time-now<leadMs+120){
+    live.push({...song[spawned],judged:false});
+    spawned++;
+  }
+
+  drawBg();
+
+  // lane separators + hit line
+  ctx.strokeStyle="rgba(255,255,255,.06)";ctx.lineWidth=1;
+  for(let i=1;i<LANES;i++){ctx.beginPath();ctx.moveTo(i*g.laneW,g.top);ctx.lineTo(i*g.laneW,g.bottom);ctx.stroke();}
+  ctx.strokeStyle="rgba(255,255,255,.55)";ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(8,g.hitY);ctx.lineTo(W-8,g.hitY);ctx.stroke();
+
+  // draw + update tiles
+  for(let i=live.length-1;i>=0;i--){
+    const n=live[i];
+    const dt=n.time-now; // ms until it should be hit
+    const y=g.hitY-dt*pxPerMs;
+    const h=Math.max(48,travel*0.11);
+
+    if(!n.judged){
+      if(dt<-260){
+        // missed: fell past the hit line without being tapped
+        n.judged=true;judged++;combo=0;
+        playMiss();comboFlash("MISS","#ff3f64");updateHud();
+      }else{
+        const x=n.lane*g.laneW+10,w=g.laneW-20;
+        ctx.save();
+        ctx.shadowBlur=14;ctx.shadowColor=LANE_COLORS[n.lane];
+        ctx.fillStyle=LANE_COLORS[n.lane];
+        const r=14;
+        roundRect(x,y-h,w,h,r);ctx.fill();
+        ctx.restore();
+      }
+    }
+    if(y-h>g.bottom+40 || (n.judged && dt<-350)) live.splice(i,1);
+  }
+
+  if(spawned>=song.length && live.length===0 && running){
+    endGame();
+    return;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function endGame(){
+  running=false;
+  const acc=judged? Math.round((hits/judged)*100) : 100;
+  $("resScore").textContent=score;
+  $("resCombo").textContent=maxCombo;
+  $("resAcc").textContent=acc+"%";
+  const stars=acc>=90?"⭐⭐⭐":acc>=70?"⭐⭐":acc>=40?"⭐":"✩";
+  $("resultStars").textContent=stars;
+  $("resultScreen").classList.remove("hidden");
+}
+
+$("startBtn").addEventListener("click",startGame);
+$("againBtn").addEventListener("click",startGame);
+})();
+</script>
+</body>
+</html>
